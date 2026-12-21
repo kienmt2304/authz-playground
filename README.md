@@ -18,22 +18,25 @@ npm run build
 
 | Model | Permit concept | DSL |
 |---|---|---|
-| RBAC | top-level roles per tenant (no inheritance between them) | `role editor: document:read, document:edit` |
+| RBAC | top-level roles per tenant (no `extends`) | `role editor: document:read, document:edit` |
 | ReBAC | resource roles, relations, role derivation, relationship tuples | `derive editor from folder#editor via parent` |
 | ABAC | user sets, resource sets, condition set rules | `permit pros to mine: read` |
 
 One file holds the schema, the data (users, instances, role assignments,
-relationships) and the tests. The JSON form uses the Permit API object shapes
+relationships) and the tests. The JSON form uses snake_case top-level keys
 (`resources`, `roles`, `condition_sets`, `condition_set_rules`,
-`granted_to.users_with_role`, `relationship_tuples`), and converts to and from the
-DSL without loss, apart from DSL comments. The in-app guide (**Docs**) documents
-every construct of both forms, with a complete example.
+`resource_menus`, `project_detail`, `resource_instances`, `users`,
+`role_assignments`, `relationship_tuples`, plus `tenants` and `tests`),
+camelCase nested fields (`grantedTo.usersWithRole`, `userSet`, `resourceSet`,
+`resourceInstance`), and `all_of`/`any_of` on `conditions`, and converts to and
+from the DSL without loss apart from DSL comments. The in-app guide (**Docs**)
+documents every construct of both forms, with a complete example.
 
 ## Layout
 
 - **Left, top — policy**, in two views:
   - **Text** (CodeMirror): highlighting, inline errors, completion from declared names.
-  - **Matrix**: one table per resource, actions as rows and roles as columns, grouped as top-level roles (RBAC), resource roles (ReBAC) and user sets (ABAC); each resource set adds rows for ABAC rules. Ticking a cell rewrites the matching `role` or `permit` statement in the file, keeping comments. Wildcards (`*`, `doc:*`) and permissions inherited through `extends` are marked; new top-level and resource roles can be added from here. Two layouts: **By resource** (one table per resource) and **Overview** (every resource, action and role in a single matrix with sticky headers).
+  - **Matrix**: one table per resource, actions as rows and roles as columns, grouped as top-level roles (RBAC), resource roles (ReBAC) and user sets (ABAC); each resource set adds rows for ABAC rules. Ticking a cell rewrites the matching `role` or `permit` statement in the file, keeping comments. Top-level wildcards (`doc:*`) are marked; new top-level and resource roles can be added from here. Two layouts: **By resource** (one table per resource) and **Overview** (every resource, action and role in a single matrix with sticky headers).
 - **Left, bottom — panels**:
   - **Check**: live allow/deny with every granting path and, when denied, what was checked.
   - **Tests**: `assert` lines run on every edit; large suites get a filter and a failing-only view.
@@ -50,14 +53,15 @@ A **Docs** tab next to the logo opens a user guide in Vietnamese, illustrated wi
 
 Samples load with `?store=entitlements|drive|multi-tenant|clinic|blank`. **Share**
 packs the file into the URL hash. Import accepts `.dsl`/`.txt` as DSL and
-`.json` as JSON, by button or drag and drop.
+`.json` as JSON, by button or drag and drop. Export validates the policy (DSL
+or JSON) against the schema before downloading.
 
 ## Evaluation rules
 
 A check `user, action, type:key` is allowed when any of these grants it:
 
-1. a top-level role the user holds in the resource's tenant (the instance tenant, else `default`) has `type:action` or `type:*` (top-level roles never extend one another);
-2. a role the user holds on the instance, assigned directly or derived through a relationship tuple (recursively), allows the action, directly or through resource-role `extends`;
+1. a top-level role the user holds in the resource's tenant (the instance tenant, else `default`) has `type:action` or `type:*`;
+2. a role the user holds on the instance, assigned directly or derived through a relationship tuple (recursively), allows the action;
 3. the user is in a user set and the resource is in a resource set (or the rule targets the whole type) of a rule granting `type:action`.
 
 Evaluation runs locally in the browser; nothing is sent to Permit.io. This is a
@@ -65,6 +69,6 @@ modelling aid, not a byte-for-byte reimplementation of Permit's PDP.
 
 ## Code
 
-- `src/lib/policy/` — types, DSL lexer/parser/printer, JSON normaliser, validator, engine, text edits
+- `src/lib/policy/` — types, 22-operator ABAC condition engine (`conditions.ts`), DSL lexer/parser/printer (`dsl.ts`), JSON validator/printer (`json.ts`), shared semantic validator (`validate.ts`), evaluator (`engine.ts`), text edits
 - `src/samples/` — sample stores
-- `src/components/` — editor, graph and panels (shadcn/ui on Tailwind v4)
+- `src/components/` — editor, graph, docs and panels (shadcn/ui on Tailwind v4)

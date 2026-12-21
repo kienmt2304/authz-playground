@@ -8,8 +8,8 @@ resource folder "Thư mục" {
   actions read, create_file, delete
   relations { parent: folder }
 
-  role owner: *
-  role editor extends viewer: create_file
+  role owner: read, create_file, delete
+  role editor: read, create_file
   role viewer: read
 
   derive owner from folder#owner via parent
@@ -22,8 +22,8 @@ resource document "Tài liệu" {
   attributes { owner_id: string, level: number, tags: array, locked: bool }
   relations { parent: folder }
 
-  role owner: *
-  role editor extends viewer: edit
+  role owner: read, edit, share, delete
+  role editor: read, edit
   role viewer: read
 
   derive owner from folder#owner via parent
