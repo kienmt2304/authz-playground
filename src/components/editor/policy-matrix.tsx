@@ -53,14 +53,14 @@ function resourceRoleCell(res: Resource, roleKey: string, action: string): CellS
   return { kind: "off" }
 }
 
-function ruleActions(schema: Schema, userSet: string, target: string): string[] {
+function ruleActions(schema: Schema, userSet: string, target: string, resource: string): string[] {
   return schema.condition_set_rules
-    .filter((r) => r.user_set === userSet && r.resource_set === target)
+    .filter((r) => r.user_set === userSet && r.resource_set === target && r.permission.startsWith(`${resource}:`))
     .map((r) => r.permission.slice(r.permission.lastIndexOf(":") + 1))
 }
 
-function ruleCell(schema: Schema, userSet: string, target: string, action: string): CellState {
-  const actions = ruleActions(schema, userSet, target)
+function ruleCell(schema: Schema, userSet: string, target: string, resource: string, action: string): CellState {
+  const actions = ruleActions(schema, userSet, target, resource)
   if (actions.includes("*")) return { kind: "wildcard" }
   return actions.includes(action) ? { kind: "on" } : { kind: "off" }
 }
@@ -89,7 +89,7 @@ function Cell({
   if (state.kind === "na")
     return (
       <td className="px-1 py-1 text-center text-muted-foreground/40" title="Only ABAC rules apply to resource sets">
-        –
+        -
       </td>
     )
   const t = TONE[tone]
@@ -216,7 +216,7 @@ function cellMutation(schema: Schema, res: Resource, col: { kind: GrantKind; key
       permissions: toggle(role.permissions, action, actions, "*", (a) => a),
     }
   }
-  const current = ruleActions(schema, col.key, target)
+  const current = ruleActions(schema, col.key, target, res.key)
   return { op: "setRuleActions", userSet: col.key, target, resource: res.key, actions: toggle(current, action, actions, "*", (a) => a) }
 }
 
@@ -274,7 +274,7 @@ function actionRows({
           tone="abac"
           label={`${u} → ${a} on ${target}`}
           disabled={disabled}
-          state={ruleCell(schema, u, target, a)}
+          state={ruleCell(schema, u, target, res.key, a)}
           onToggle={() => mutate(cellMutation(schema, res, { kind: "abac", key: u }, target, a))}
         />
       ))}
@@ -313,7 +313,13 @@ function SetGroupRow({ rs, span }: { rs: ResourceSet; span: number }) {
 }
 
 const resourceSetsOf = (schema: Schema, res: Resource) =>
-  schema.condition_sets.filter((s): s is ResourceSet => s.type === "resourceset" && s.resource_type === res.key)
+  schema.condition_sets.filter(
+    (s): s is ResourceSet =>
+      s.type === "resourceset" &&
+      (s.resource_type === res.key ||
+        (!s.resource_type &&
+          schema.condition_set_rules.some((r) => r.resource_set === s.key && r.permission.startsWith(`${res.key}:`)))),
+  )
 const userSetsOf = (schema: Schema) => schema.condition_sets.filter((s): s is UserSet => s.type === "userset").map((u) => u.key)
 
 /* ------------------------------------------------------ by resource view */
@@ -554,7 +560,7 @@ export function PolicyMatrix() {
               inherited through extends
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono">–</span> resource sets take ABAC rules only
+              <span className="font-mono">-</span> resource sets take ABAC rules only
             </span>
             <span>Click a column name to open it in the text.</span>
           </p>

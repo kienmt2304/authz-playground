@@ -29,7 +29,12 @@ export function MatrixPanel() {
       <div className="flex items-end gap-4">
         <div className="w-48">
           <FieldLabel htmlFor="m-user">User</FieldLabel>
-          <Combo id="m-user" value={user} onChange={setUser} options={file.data.users.map((u) => ({ value: u.key, hint: u.email }))} />
+          <Combo
+            id="m-user"
+            value={user}
+            onChange={setUser}
+            options={file.data.users.map((u) => ({ value: u.key, hint: u.email ?? undefined }))}
+          />
         </div>
         <div className="flex items-center gap-2 pb-1.5 text-[11.5px] text-muted-foreground">
           Granted through <KindBadge kind="rbac" /> <KindBadge kind="rebac" /> <KindBadge kind="abac" />
@@ -82,7 +87,7 @@ export function MatrixPanel() {
                               {kinds.length ? (
                                 kinds.map((k) => <span key={k} className={cn("size-2 rounded-full", DOT[k])} />)
                               ) : (
-                                <span className="text-muted-foreground/50">–</span>
+                                <span className="text-muted-foreground/50">-</span>
                               )}
                             </button>
                           </td>
