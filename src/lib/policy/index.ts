@@ -1,12 +1,17 @@
 import { dslErrorToDiagnostic, parseDsl, printDsl, type SourceMap } from "./dsl"
-import { jsonErrorToDiagnostic, locateInJson, parseJson, printJson } from "./json"
+import { jsonErrorToDiagnostic, locateInJson, parseJson, parseJsonWithSchemaValidation, printJson, validateJsonSchema } from "./json"
 import type { Diagnostic, PolicyFile, PolicyFormat } from "./types"
 import { validate, type Issue } from "./validate"
 
 export * from "./types"
 export { Engine, splitRef, type CheckInput, type CheckResult, type Grant, type GrantKind, type Miss } from "./engine"
-export { printCondition } from "./conditions"
-export { parseDsl, printDsl, parseJson, printJson, validate, type Issue }
+export {
+  fromNativeConditions,
+  NATIVE_OPERATORS,
+  printCondition,
+  toNativeConditions,
+} from "./conditions"
+export { parseDsl, printDsl, parseJson, printJson, validate, validateJsonSchema, type Issue }
 
 export interface Compiled {
   file?: PolicyFile
@@ -35,14 +40,27 @@ export function printPolicy(file: PolicyFile, format: PolicyFormat, opts?: { sch
 export function compile(text: string, format: PolicyFormat): Compiled {
   let file: PolicyFile
   let sourceMap: SourceMap = {}
+  let declaredUsers: Set<string> | undefined
+  let schemaDiagnostics: Diagnostic[] = []
+  let schemaIssues: Issue[] = []
   try {
-    if (format === "json") file = parseJson(text)
-    else ({ file, sourceMap } = parseDsl(text))
+    if (format === "json") {
+      const parsed = parseJsonWithSchemaValidation(text)
+      file = parsed.file
+      schemaDiagnostics = parsed.diagnostics
+      schemaIssues = parsed.issues
+    } else {
+      ;({ file, sourceMap, declaredUsers } = parseDsl(text))
+    }
   } catch (e) {
     return { diagnostics: [format === "json" ? jsonErrorToDiagnostic(e) : dslErrorToDiagnostic(e)], issues: [], locate: () => undefined }
   }
-  const issues = validate(file)
-  const diagnostics = issues.map((i): Diagnostic => {
+
+  const semanticIssues = validate(file, { skipEmptyConditionCheck: format === "json", declaredUsers })
+  const seenMsgs = new Set(schemaIssues.map((i) => i.message))
+  const uniqueSemantic = semanticIssues.filter((i) => !seenMsgs.has(i.message))
+
+  const semanticDiagnostics = uniqueSemantic.map((i): Diagnostic => {
     const span =
       format === "dsl"
         ? (i.dslKey && (sourceMap[i.dslKey] ?? sourceMap[i.dslKey.split("/")[0]])) || undefined
@@ -51,6 +69,9 @@ export function compile(text: string, format: PolicyFormat): Compiled {
           : undefined
     return { message: i.message, severity: i.severity, from: span?.from ?? 0, to: span?.to ?? 0 }
   })
+
+  const issues = [...schemaIssues, ...uniqueSemantic]
+  const diagnostics = [...schemaDiagnostics, ...semanticDiagnostics]
   const locate = (key: string, jsonNeedle?: string) =>
     format === "dsl" ? sourceMap[key] : locateInJson(text, jsonNeedle ?? key.slice(key.lastIndexOf(":") + 1))
   return { file, diagnostics, issues, locate }

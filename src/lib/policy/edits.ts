@@ -122,7 +122,8 @@ function mutateFile(file: PolicyFile, m: Mutation) {
     }
     case "setRuleActions": {
       const rules = file.schema.condition_set_rules
-      const same = (r: (typeof rules)[number]) => r.user_set === m.userSet && r.resource_set === m.target
+      const same = (r: (typeof rules)[number]) =>
+        r.user_set === m.userSet && r.resource_set === m.target && r.permission.startsWith(`${m.resource}:`)
       const at = rules.findIndex(same)
       const kept = rules.filter((r) => !same(r))
       const fresh = m.actions.map((a) => ({ user_set: m.userSet, permission: `${m.resource}:${a}`, resource_set: m.target }))
@@ -235,11 +236,19 @@ function dslEdits(text: string, m: Mutation): TextEdit[] {
         : insertInResource(text, sourceMap, m.resource, line)
     }
     case "setRuleActions": {
+      const targetSet = file.schema.condition_sets.find((s) => s.key === m.target)
+      const unbound = targetSet?.type === "resourceset" && !targetSet.resource_type
       const keys = Object.keys(sourceMap)
         .filter((k) => k.startsWith(`permit:${m.userSet}\u0000${m.target}:`))
         .sort((a, b) => sourceMap[a].from - sourceMap[b].from)
-      if (!m.actions.length) return keys.flatMap(del)
-      const line = stmt.permit(m.userSet, m.target, m.actions)
+      const otherEntries = unbound
+        ? file.schema.condition_set_rules
+            .filter((r) => r.user_set === m.userSet && r.resource_set === m.target && !r.permission.startsWith(`${m.resource}:`))
+            .map((r) => r.permission)
+        : []
+      const entries = unbound ? [...otherEntries, ...m.actions.map((a) => `${m.resource}:${a}`)] : m.actions
+      if (!entries.length) return keys.flatMap(del)
+      const line = stmt.permit(m.userSet, m.target, entries)
       if (!keys.length) return add(line, ["permit:", "set:", "role:", "resource:"])
       return [...replace(keys[0], line), ...keys.slice(1).flatMap(del)]
     }

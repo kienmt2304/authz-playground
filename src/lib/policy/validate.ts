@@ -1,5 +1,5 @@
-import { attributesOf } from "./conditions"
-import type { PolicyFile } from "./types"
+import { attributesOf, countLeaves } from "./conditions"
+import type { PolicyFile, RoleDerivation } from "./types"
 
 export interface Issue {
   message: string
@@ -13,7 +13,10 @@ export interface Issue {
 
 const BUILTIN_RESOURCE_ATTRS = new Set(["key", "type", "tenant"])
 
-export function validate(file: PolicyFile): Issue[] {
+export function validate(
+  file: PolicyFile,
+  opts: { skipEmptyConditionCheck?: boolean; declaredUsers?: Set<string> } = {},
+): Issue[] {
   const issues: Issue[] = []
   const { schema, data, tests } = file
   const add = (scope: Issue["scope"], severity: Issue["severity"], message: string, dslKey?: string, jsonNeedle?: string) =>
@@ -25,10 +28,10 @@ export function validate(file: PolicyFile): Issue[] {
   const tenants = new Set(schema.tenants.map((t) => t.key))
   const instances = new Set(data.resource_instances.map((i) => `${i.resource}:${i.key}`))
 
-  const dupes = (keys: string[], what: string, prefix: string) => {
+  const dupes = (keys: string[], what: string, prefix: string, scope: Issue["scope"] = "schema") => {
     const seen = new Set<string>()
     for (const k of keys) {
-      if (seen.has(k)) add("schema", "error", `Duplicate ${what} '${k}'`, `${prefix}:${k}`, k)
+      if (seen.has(k)) add(scope, "error", `Duplicate ${what} '${k}'`, `${prefix}:${k}`, k)
       seen.add(k)
     }
   }
@@ -47,40 +50,73 @@ export function validate(file: PolicyFile): Issue[] {
     "condition set",
     "set",
   )
+  dupes(
+    data.users.map((u) => u.key),
+    "user",
+    "user",
+    "data",
+  )
+  dupes(
+    data.resource_instances.map((i) => `${i.resource}:${i.key}`),
+    "resource instance",
+    "instance",
+    "data",
+  )
 
-  for (const r of schema.resources) {
+  const validateDerivations = (ownerResKey: string, ownerRoleKey: string, derivations: RoleDerivation[], keyPrefix: string) => {
+    const ownerRes = resources.get(ownerResKey)
+    for (const d of derivations) {
+      const dk = `${keyPrefix}/derive:${ownerRoleKey}<-${d.on_resource}#${d.role}`
+      const src = resources.get(d.on_resource)
+      if (!src) {
+        add("schema", "error", `Derivation of '${ownerResKey}#${ownerRoleKey}' uses unknown resource '${d.on_resource}'`, dk, d.on_resource)
+        continue
+      }
+      if (!src.roles?.[d.role]) add("schema", "error", `Resource '${d.on_resource}' has no role '${d.role}'`, dk, d.role)
+      const rel = ownerRes?.relations?.[d.linked_by_relation]
+      if (!rel) add("schema", "error", `Resource '${ownerResKey}' has no relation '${d.linked_by_relation}'`, dk, d.linked_by_relation)
+      else if (rel !== d.on_resource)
+        add(
+          "schema",
+          "error",
+          `Relation '${ownerResKey}.${d.linked_by_relation}' links to '${rel}', not '${d.on_resource}'`,
+          dk,
+          d.linked_by_relation,
+        )
+    }
+  }
+
+  const resourceIndex = new Map(schema.resources.map((r, i) => [r.key, i]))
+  for (const [idx, r] of schema.resources.entries()) {
     const rk = `resource:${r.key}`
     if (!Object.keys(r.actions).length) add("schema", "warning", `Resource '${r.key}' has no actions`, rk, r.key)
-    for (const [rel, target] of Object.entries(r.relations ?? {}))
+    for (const [rel, target] of Object.entries(r.relations ?? {})) {
       if (!resources.has(target))
         add("schema", "error", `Relation '${r.key}.${rel}' points to unknown resource '${target}'`, `${rk}/relation:${rel}`, rel)
+      else {
+        const targetIdx = resourceIndex.get(target)
+        if (targetIdx !== undefined && target !== r.key && targetIdx > idx) {
+          add(
+            "schema",
+            "error",
+            `Resource '${r.key}' relation '${rel}' targets '${target}', which appears later in 'resources' (target resources must come first)`,
+            `${rk}/relation:${rel}`,
+            rel,
+          )
+        }
+      }
+    }
     for (const [roleKey, role] of Object.entries(r.roles ?? {})) {
       const key = `${rk}/role:${roleKey}`
       if (roles.has(roleKey))
         add("schema", "warning", `Resource role '${r.key}#${roleKey}' shares its name with a top-level role`, key, roleKey)
-      for (const p of role.permissions)
-        if (p !== "*" && !(p in r.actions)) add("schema", "error", `Role '${r.key}#${roleKey}' grants unknown action '${p}'`, key, roleKey)
-      for (const e of role.extends ?? [])
-        if (!r.roles?.[e]) add("schema", "error", `Role '${r.key}#${roleKey}' extends unknown role '${e}'`, key, roleKey)
-      for (const d of role.granted_to?.users_with_role ?? []) {
-        const dk = `${rk}/derive:${roleKey}<-${d.on_resource}#${d.role}`
-        const src = resources.get(d.on_resource)
-        if (!src) {
-          add("schema", "error", `Derivation of '${r.key}#${roleKey}' uses unknown resource '${d.on_resource}'`, dk, d.on_resource)
-          continue
-        }
-        if (!src.roles?.[d.role]) add("schema", "error", `Resource '${d.on_resource}' has no role '${d.role}'`, dk, d.role)
-        const rel = r.relations?.[d.linked_by_relation]
-        if (!rel) add("schema", "error", `Resource '${r.key}' has no relation '${d.linked_by_relation}'`, dk, d.linked_by_relation)
-        else if (rel !== d.on_resource)
-          add(
-            "schema",
-            "error",
-            `Relation '${r.key}.${d.linked_by_relation}' links to '${rel}', not '${d.on_resource}'`,
-            dk,
-            d.linked_by_relation,
-          )
+      for (const p of role.permissions) {
+        if (p === "*") add("schema", "error", `Role '${r.key}#${roleKey}' cannot use '*' wildcard; inline roles must list bare action keys`, key, roleKey)
+        else if (!(p in r.actions)) add("schema", "error", `Role '${r.key}#${roleKey}' grants unknown action '${p}'`, key, roleKey)
       }
+      if (role.extends?.length)
+        add("schema", "error", `Resource role '${r.key}#${roleKey}' cannot use 'extends'; list its permissions directly`, key, roleKey)
+      validateDerivations(r.key, roleKey, role.granted_to?.users_with_role ?? [], rk)
     }
   }
 
@@ -92,19 +128,50 @@ export function validate(file: PolicyFile): Issue[] {
       if (!r) add("schema", "error", `Role '${role.key}' grants '${p}' on unknown resource '${res}'`, key, p)
       else if (action !== "*" && !(action in r.actions)) add("schema", "error", `Role '${role.key}' grants unknown action '${p}'`, key, p)
     }
+    if (role.resource) {
+      if (!resources.has(role.resource))
+        add("schema", "error", `Top-level role '${role.key}' references unknown resource '${role.resource}'`, key, role.resource)
+      else if (role.granted_to?.users_with_role?.length)
+        validateDerivations(role.resource, role.key, role.granted_to.users_with_role, key)
+    }
+  }
+
+  // Map unbound resource sets to resource types referenced by rules so attribute warnings still work
+  const inferredResourceTypes = new Map<string, Set<string>>()
+  for (const rule of schema.condition_set_rules) {
+    const [resKey] = rule.permission.split(":")
+    if (resKey && resources.has(resKey)) {
+      const s = inferredResourceTypes.get(rule.resource_set) ?? new Set<string>()
+      s.add(resKey)
+      inferredResourceTypes.set(rule.resource_set, s)
+    }
   }
 
   for (const s of schema.condition_sets) {
     const key = `set:${s.key}`
-    const res = s.type === "resourceset" ? resources.get(s.resource_type) : undefined
-    if (s.type === "resourceset" && !res)
+    const res = s.type === "resourceset" && s.resource_type ? resources.get(s.resource_type) : undefined
+    if (s.type === "resourceset" && s.resource_type && !res)
       add("schema", "error", `Resource set '${s.key}' targets unknown resource '${s.resource_type}'`, key, s.key)
+    if (!opts.skipEmptyConditionCheck && countLeaves(s.conditions) === 0)
+      add("schema", "error", `Condition set '${s.key}' must contain at least one condition`, key, s.key)
+
+    // Candidate resources for checking attribute declarations on resourcesets
+    const candidateResources =
+      s.type === "resourceset"
+        ? res
+          ? [res]
+          : [...(inferredResourceTypes.get(s.key) ?? [])].map((rk) => resources.get(rk)!).filter(Boolean)
+        : []
+
     for (const path of attributesOf(s.conditions)) {
       const [scope, attr] = path.split(".")
       if (scope === "resource" && s.type === "userset")
         add("schema", "error", `User set '${s.key}' cannot read '${path}'; user sets only see user attributes`, key, path)
-      if (scope === "resource" && res && !BUILTIN_RESOURCE_ATTRS.has(attr) && !res.attributes?.[attr])
-        add("schema", "warning", `Resource '${res.key}' does not declare attribute '${attr}'`, key, path)
+      if (scope === "resource" && candidateResources.length > 0 && !BUILTIN_RESOURCE_ATTRS.has(attr)) {
+        for (const cr of candidateResources) {
+          if (!cr.attributes?.[attr]) add("schema", "warning", `Resource '${cr.key}' does not declare attribute '${attr}'`, key, path)
+        }
+      }
     }
   }
 
@@ -120,13 +187,50 @@ export function validate(file: PolicyFile): Issue[] {
     if (!rs && !resources.has(rule.resource_set))
       add("schema", "error", `Rule targets unknown resource set or resource '${rule.resource_set}'`, key, rule.resource_set)
     const r = resources.get(res)
-    if (r && action !== "*" && !(action in r.actions))
-      add("schema", "error", `Rule grants unknown action '${rule.permission}'`, key, rule.permission)
+    if (!r) add("schema", "error", `Rule grants '${rule.permission}' on unknown resource '${res}'`, key, rule.permission)
+    else if (action === "*")
+      add("schema", "error", `Rule '${rule.permission}' cannot use '*' wildcard; specify explicit 'resource:action'`, key, rule.permission)
+    else if (!(action in r.actions)) add("schema", "error", `Rule grants unknown action '${rule.permission}'`, key, rule.permission)
+    if (rs?.type === "resourceset" && rs.resource_type && res && rs.resource_type !== res)
+      add(
+        "schema",
+        "error",
+        `Rule permission '${rule.permission}' does not match resource set '${rs.key}' type '${rs.resource_type}'`,
+        key,
+        rule.permission,
+      )
+    if (!rs && resources.has(rule.resource_set) && res && rule.resource_set !== res)
+      add(
+        "schema",
+        "error",
+        `Rule permission '${rule.permission}' does not match target resource '${rule.resource_set}'`,
+        key,
+        rule.permission,
+      )
   })
+
+  if (schema.resource_menus?.length) {
+    const menuKeys = new Set(schema.resource_menus.map((m) => m.key))
+    const seenMenuDevice = new Set<string>()
+    for (const m of schema.resource_menus) {
+      const pair = `${m.key}\u0000${m.device}`
+      if (seenMenuDevice.has(pair))
+        add("schema", "warning", `Duplicate menu '${m.key}' for device '${m.device}' (skipped on import)`, undefined, m.key)
+      seenMenuDevice.add(pair)
+      if (m.parent_key && !menuKeys.has(m.parent_key))
+        add("schema", "warning", `Menu '${m.key}' references unknown parent_key '${m.parent_key}'`, undefined, m.parent_key)
+      for (const rk of m.roles ?? []) {
+        if (!roles.has(rk)) add("schema", "warning", `Menu '${m.key}' references unknown role '${rk}'`, undefined, rk)
+      }
+    }
+  }
 
   for (const u of data.users) {
     for (const [i, a] of (u.roles ?? []).entries()) {
       const key = `assign:${u.key}:${i}`
+      if (opts.declaredUsers && !opts.declaredUsers.has(u.key)) {
+        add("data", "error", `Role assignment: user '${u.key}' is not declared in 'users'`, key, u.key)
+      }
       if (a.resource_instance) {
         const [type] = a.resource_instance.split(":")
         const r = resources.get(type)
