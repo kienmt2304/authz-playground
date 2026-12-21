@@ -1,8 +1,8 @@
-// Shapes follow the Permit.io API objects (resources, roles, condition sets,
-// role assignments, relationship tuples) so a JSON policy can be copied to and
-// from Permit with minimal changes.
+// Types for the vAuthz authorization policy model.
 
-export type AttributeType = "string" | "number" | "bool" | "array" | "json" | "time"
+export type AttributeType = "bool" | "number" | "string" | "time" | "array" | "json" | "object" | "object_array"
+
+export const ATTRIBUTE_TYPES: AttributeType[] = ["bool", "number", "string", "time", "array", "json", "object", "object_array"]
 
 export type Primitive = string | number | boolean | null
 export type AttrValue = Primitive | Primitive[] | { [k: string]: unknown }
@@ -20,20 +20,45 @@ export interface RoleDerivation {
   linked_by_relation: string
 }
 
+export interface DerivedRoleBlock {
+  when?: { no_direct_roles_on_object?: boolean } | null
+  users_with_role?: RoleDerivation[]
+}
+
 export interface ResourceRole {
-  name?: string
+  name?: string | null
+  description?: string | null
   permissions: string[]
+  /** Supported in DSL; flattened into `permissions` when exporting to JSON. */
   extends?: string[]
-  granted_to?: { users_with_role: RoleDerivation[] }
+  granted_to?: DerivedRoleBlock
+}
+
+export interface ActionDef {
+  key?: string
+  name?: string | null
+  description?: string | null
+  attributes?: Record<string, unknown>
+}
+
+export interface AttributeDef {
+  key?: string
+  description?: string | null
+  type: AttributeType
 }
 
 export interface Resource {
   key: string
   name?: string
-  actions: Record<string, { name?: string }>
-  attributes?: Record<string, { type: AttributeType }>
+  description?: string | null
+  group?: boolean
+  urn?: string | null
+  actions: Record<string, ActionDef>
+  attributes?: Record<string, AttributeDef>
   /** relation key -> subject resource key */
   relations?: Record<string, string>
+  /** optional display names for relations (from `relationExport.name`) */
+  relation_names?: Record<string, string | null>
   roles?: Record<string, ResourceRole>
 }
 
@@ -43,8 +68,12 @@ export interface Resource {
  */
 export interface Role {
   key: string
-  name?: string
+  name?: string | null
+  description?: string | null
   permissions: string[]
+  /** Optional resource key for global role derivations. */
+  resource?: string | null
+  granted_to?: DerivedRoleBlock
 }
 
 export type Operator =
@@ -58,6 +87,53 @@ export type Operator =
   | "not-in"
   | "array_contains"
   | "array_not_contains"
+  | "string_contains"
+  | "array_length"
+  | "array_length_greater"
+  | "array_length_less"
+  | "subset_of"
+  | "superset_of"
+  | "intersects_with"
+
+export type NativeOperator =
+  | "EQUALS"
+  | "NOT_EQUALS"
+  | "EQUALS_REF"
+  | "NOT_EQUALS_REF"
+  | "CONTAINS"
+  | "ARRAY_LENGTH"
+  | "ARRAY_LENGTH_GREATER"
+  | "ARRAY_LENGTH_LESS"
+  | "SUBSET_OF_REF"
+  | "SUPERSET_OF_REF"
+  | "INTERSECTS_WITH_REF"
+  | "CONTAINS_REF"
+  | "STRING_CONTAINS"
+  | "STRING_CONTAINS_REF"
+  | "GREATER_THAN"
+  | "LESS_THAN"
+  | "GREATER_THAN_OR_EQUAL"
+  | "LESS_THAN_OR_EQUAL"
+  | "GREATER_THAN_REF"
+  | "LESS_THAN_REF"
+  | "GREATER_THAN_OR_EQUAL_REF"
+  | "LESS_THAN_OR_EQUAL_REF"
+
+export interface NativeLeafCondition {
+  left: string
+  operator: NativeOperator
+  right: string
+}
+
+export interface NativeConditionGroup {
+  all_of?: NativeLeafCondition[]
+  any_of?: NativeLeafCondition[]
+}
+
+export interface NativeConditions {
+  all_of?: NativeConditionGroup[]
+  any_of?: NativeConditionGroup[]
+}
 
 export type ConditionValue = AttrValue | { ref: string }
 
@@ -65,27 +141,54 @@ export type Condition = { allOf: Condition[] } | { anyOf: Condition[] } | { [att
 
 export interface UserSet {
   key: string
-  name?: string
+  name?: string | null
+  description?: string | null
   type: "userset"
   conditions: Condition
 }
 
 export interface ResourceSet {
   key: string
-  name?: string
+  name?: string | null
+  description?: string | null
   type: "resourceset"
-  resource_type: string
+  /** Present in DSL when declared with `on <resource>`; omitted in JSON. */
+  resource_type?: string
   conditions: Condition
 }
 
 export type ConditionSet = UserSet | ResourceSet
 
 export interface ConditionSetRule {
+  key?: string | null
   user_set: string
   /** `resource:action` */
   permission: string
   /** a resource set key, or a resource key to cover every instance of that type */
   resource_set: string
+}
+
+export type MenuDevice = "WEBSITE" | "MOBILE" | "TABLET"
+
+export interface ResourceMenu {
+  key: string
+  name?: string | null
+  description?: string | null
+  parent_key?: string | null
+  view_order?: number | null
+  device: MenuDevice
+  roles?: string[]
+  path?: string | null
+  icon?: string | null
+}
+
+export interface ProjectDetail {
+  app_version?: string | null
+  version_description?: string | null
+  icon?: string | null
+  color?: string | null
+  path?: string | null
+  user_manual?: string[]
 }
 
 export interface Schema {
@@ -94,20 +197,24 @@ export interface Schema {
   roles: Role[]
   condition_sets: ConditionSet[]
   condition_set_rules: ConditionSetRule[]
+  resource_menus?: ResourceMenu[]
+  project_detail?: ProjectDetail
 }
 
 export interface RoleAssignment {
   role: string
   /** top-level role scope */
-  tenant?: string
+  tenant?: string | null
   /** `resource:key` for instance roles (ReBAC) */
-  resource_instance?: string
+  resource_instance?: string | null
 }
 
 export interface User {
   key: string
-  email?: string
-  first_name?: string
+  email?: string | null
+  first_name?: string | null
+  last_name?: string | null
+  tenant_id?: string | null
   attributes?: Attributes
   roles?: RoleAssignment[]
 }
@@ -115,7 +222,7 @@ export interface User {
 export interface ResourceInstance {
   key: string
   resource: string
-  tenant?: string
+  tenant?: string | null
   attributes?: Attributes
 }
 
@@ -125,6 +232,7 @@ export interface RelationshipTuple {
   relation: string
   /** `resource:key` */
   object: string
+  tenant?: string | null
 }
 
 export interface Data {
