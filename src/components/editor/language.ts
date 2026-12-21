@@ -6,9 +6,22 @@ import type { PolicyFile } from "@/lib/policy"
 
 const STATEMENTS = ["tenant", "resource", "role", "userset", "resourceset", "permit", "user", "instance", "assign", "relate", "assert"]
 const RESOURCE_ITEMS = ["actions", "attributes", "relations", "role", "derive"]
-const WORDS = ["extends", "from", "via", "where", "on", "to", "with", "can", "cannot"]
-const OPERATORS = ["and", "or", "not", "in", "contains"]
-const TYPES = ["string", "number", "bool", "array", "json", "time"]
+const WORDS = ["from", "via", "where", "on", "to", "with", "can", "cannot"]
+const OPERATORS = [
+  "and",
+  "or",
+  "not",
+  "in",
+  "contains",
+  "string_contains",
+  "array_length",
+  "array_length_greater",
+  "array_length_less",
+  "subset_of",
+  "superset_of",
+  "intersects_with",
+]
+const TYPES = ["bool", "number", "string", "time", "array", "json", "object", "object_array"]
 const ATOMS = ["true", "false", "null"]
 
 const statementSet = new Set(STATEMENTS)

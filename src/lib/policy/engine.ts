@@ -102,12 +102,14 @@ export class Engine {
     const out = new Map<string, string[]>()
     let complete = true
     const [type] = ref.split(":")
-    for (const role of this.directRoles.get(key) ?? [])
+    const directOnRef = this.directRoles.get(key) ?? []
+    for (const role of directOnRef)
       if (!out.has(role)) out.set(role, [`${userKey} is assigned ${type}#${role} on ${ref}`])
 
     const res = this.resources.get(type)
     for (const [roleKey, role] of Object.entries(res?.roles ?? {})) {
       if (out.has(roleKey)) continue
+      if (role.granted_to?.when?.no_direct_roles_on_object && directOnRef.length > 0) continue
       for (const d of role.granted_to?.users_with_role ?? []) {
         for (const subject of this.tuplesTo.get(`${ref}\u0000${d.linked_by_relation}`) ?? []) {
           if (!subject.startsWith(`${d.on_resource}:`)) continue
@@ -205,7 +207,15 @@ export class Engine {
 
     // ABAC: user set x resource set rules
     const ctx: EvalContext = {
-      user: { key: input.user, email: user?.email, first_name: user?.first_name, ...user?.attributes, ...input.context?.user },
+      user: {
+        key: input.user,
+        email: user?.email ?? undefined,
+        first_name: user?.first_name ?? undefined,
+        last_name: user?.last_name ?? undefined,
+        tenant_id: user?.tenant_id ?? undefined,
+        ...user?.attributes,
+        ...input.context?.user,
+      },
       resource: { key: instanceKey, type, tenant, ...instance?.attributes, ...input.context?.resource },
     }
     const rules = this.file.schema.condition_set_rules.filter((r) => r.permission === permission || r.permission === `${type}:*`)
@@ -216,7 +226,7 @@ export class Engine {
       const checks: ConditionCheck[] = []
       const inUserSet = evaluate(us.conditions, ctx, checks)
       let inResourceSet = rule.resource_set === type
-      if (rs?.type === "resourceset") inResourceSet = rs.resource_type === type && evaluate(rs.conditions, ctx, checks)
+      if (rs?.type === "resourceset") inResourceSet = (!rs.resource_type || rs.resource_type === type) && evaluate(rs.conditions, ctx, checks)
       const label = `${us.name ?? us.key} → ${rs ? (rs.name ?? rs.key) : `all ${type}`}`
       if (inUserSet && inResourceSet)
         grants.push({

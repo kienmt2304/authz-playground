@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { parsePolicy, printPolicy, type PolicyFormat } from "@/lib/policy"
+import { compile, printPolicy, type PolicyFormat } from "@/lib/policy"
 import { shareUrl } from "@/lib/share"
 import { cn } from "@/lib/utils"
 import { SAMPLES } from "@/samples"
@@ -116,12 +116,18 @@ export function Header() {
 
   const exportAs = (f: PolicyFormat) => {
     const { text, format: cur, fileName: name } = useStore.getState()
+    const { file, diagnostics } = compile(text, cur)
+    const firstError = diagnostics.find((d) => d.severity === "error")
+    if (!file || firstError) {
+      toast.error(firstError?.message ?? "Fix the errors before exporting")
+      return
+    }
     try {
-      const out = f === cur ? text : printPolicy(parsePolicy(text, cur), f)
+      const out = f === cur && f === "dsl" ? text : printPolicy(file, f)
       const base = name.replace(/\.(json|permit|dsl|txt)$/i, "")
       download(`${base}.${f === "json" ? "json" : "dsl"}`, out, f === "json" ? "application/json" : "text/plain")
-    } catch {
-      toast.error("Fix the syntax errors before exporting")
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : "Fix the errors before exporting")
     }
   }
 

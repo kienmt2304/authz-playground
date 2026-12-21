@@ -188,7 +188,7 @@ export function SectionTitle({ children, aside }: { children: React.ReactNode; a
 /** Suggestions for user, resource and tenant fields, drawn from the policy. */
 export function useRefOptions(file: import("@/lib/policy").PolicyFile) {
   return useMemo(() => {
-    const users: ComboOption[] = file.data.users.map((u) => ({ value: u.key, hint: u.email }))
+    const users: ComboOption[] = file.data.users.map((u) => ({ value: u.key, hint: u.email ?? undefined }))
     const resources: ComboOption[] = [
       ...file.data.resource_instances.map((i) => ({
         value: `${i.resource}:${i.key}`,

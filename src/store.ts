@@ -178,13 +178,14 @@ export const useStore = create<State>((set, get) => ({
     const s = get()
     if (format === s.format) return
     let file: PolicyFile
+    let text: string
     try {
       file = parsePolicy(s.text, s.format)
-    } catch {
-      toast.error("Fix the syntax errors before converting")
+      text = printPolicy(file, format)
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : "Fix the syntax errors before converting")
       return
     }
-    const text = printPolicy(file, format)
     const fileName = s.fileName.replace(/\.(json|permit|dsl|txt)$/i, "") + (format === "json" ? ".json" : ".dsl")
     set({ fileName, ...withCompiled(text, format, s.file), past: [], future: [] })
     if (s.format === "dsl" && /\/\//.test(s.text))
@@ -196,8 +197,8 @@ export const useStore = create<State>((set, get) => ({
     let text: string
     try {
       text = applyMutation(s.text, s.format, m)
-    } catch {
-      toast.error("Fix the syntax errors in the editor first")
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : "Fix the syntax errors in the editor first")
       return false
     }
     if (text === s.text) return true

@@ -567,17 +567,25 @@ permit bac_si_truc to cung_khoa: read`}</Code>
           <P>Một số lỗi thường gặp:</P>
           <Bullets>
             <li>
-              <B>Top-level role không được kế thừa nhau.</B> <C>role editor extends viewer</C> chỉ hợp lệ bên trong một <C>resource</C>. Ở
-              cấp tenant, hãy liệt kê đủ quyền cho từng role.
+              Role không dùng <C>extends</C>. Cả role cấp tenant lẫn role của resource đều liệt kê trực tiếp các quyền của nó (không kế thừa qua <C>extends</C>).
+            </li>
+            <li>
+              Dùng <C>*</C> trong role của resource hoặc trong <C>permit</C> (chỉ role cấp tenant hỗ trợ <C>resource:*</C>).
             </li>
             <li>
               Role cấp một action không có trong <C>actions</C> của resource.
+            </li>
+            <li>
+              Resource đích của một <C>relations</C> chưa được khai báo trước đó trong file.
             </li>
             <li>
               <C>derive</C> dùng một relation không tồn tại, hoặc relation trỏ tới loại resource khác với loại ghi sau <C>from</C>.
             </li>
             <li>
               <C>userset</C> đọc thuộc tính <C>resource.*</C>. Điều kiện về tài nguyên phải đặt trong <C>resourceset</C>.
+            </li>
+            <li>
+              <C>assign</C> gán role cho người dùng chưa được khai báo bằng <C>user &lt;key&gt;</C> trong file.
             </li>
           </Bullets>
         </Section>
@@ -622,8 +630,8 @@ permit bac_si_truc to cung_khoa: read`}</Code>
     relations { parent: folder }
   
     role viewer: read
-    role editor extends viewer: edit
-    role owner: *
+    role editor: read, edit
+    role owner: read, edit, share, delete
   
     derive editor from folder#editor via parent
   }`}</Code>
@@ -634,22 +642,21 @@ permit bac_si_truc to cung_khoa: read`}</Code>
                     [
                       <C key="c">{"attributes { tên: kiểu }"}</C>,
                       <>
-                        Thuộc tính của tài nguyên, dùng trong điều kiện ABAC. Kiểu: <C>string</C>, <C>number</C>, <C>bool</C>, <C>array</C>,{" "}
-                        <C>json</C>, <C>time</C>.
+                        Thuộc tính của tài nguyên, dùng trong điều kiện ABAC. Kiểu: <C>bool</C>, <C>number</C>, <C>string</C>, <C>time</C>,{" "}
+                        <C>array</C>, <C>json</C>, <C>object</C>, <C>object_array</C>.
                       </>,
                     ],
                     [
                       <C key="c">{"relations { tên: resource }"}</C>,
                       <>
                         Quan hệ tới resource khác (hoặc chính nó). <C>parent: folder</C> nghĩa là một folder có thể là <C>parent</C> của tài
-                        nguyên này.
+                        nguyên này. Resource đích phải được khai báo trước.
                       </>,
                     ],
                     [
                       <C key="c">role tên: action, …</C>,
                       <>
-                        Role trên từng tài nguyên (ReBAC). <C>*</C> là mọi action. <C>extends viewer</C> thừa hưởng toàn bộ quyền của role{" "}
-                        <C>viewer</C> cùng resource.
+                        Role trên từng tài nguyên (ReBAC). Liệt kê trực tiếp từng action (không dùng <C>*</C> hay <C>extends</C>).
                       </>,
                     ],
                     [
@@ -678,12 +685,13 @@ permit bac_si_truc to cung_khoa: read`}</Code>
   permit seniors to document: share          // ghi tên resource: áp cho mọi tài liệu`}</Code>
                 <Bullets>
                   <li>
-                    <C>userset</C> chọn người dùng theo thuộc tính <C>user.*</C>; <C>resourceset … on resource</C> chọn tài nguyên theo{" "}
-                    <C>resource.*</C> (có thể so với <C>user.*</C>).
+                    <C>userset</C> chọn người dùng theo thuộc tính <C>user.*</C>; <C>resourceset … [on resource]</C> chọn tài nguyên theo{" "}
+                    <C>resource.*</C> (có thể so với <C>user.*</C>). Mệnh đề <C>on resource</C> là tuỳ chọn; nếu bỏ qua, ghi rõ{" "}
+                    <C>resource:action</C> trong lệnh <C>permit</C>.
                   </li>
                   <li>
-                    <C>permit nhóm-người to nhóm-tài-nguyên: action, …</C> cấp quyền. Vế phải của <C>to</C> là một resource set, hoặc tên
-                    resource để áp cho mọi tài nguyên loại đó.
+                    <C>permit nhóm-người to nhóm-tài-nguyên: action, …</C> cấp quyền (không dùng ký tự đại diện <C>*</C>). Vế phải của{" "}
+                    <C>to</C> là một resource set, hoặc tên resource để áp cho mọi tài nguyên loại đó.
                   </li>
                 </Bullets>
 
@@ -699,9 +707,24 @@ permit bac_si_truc to cung_khoa: read`}</Code>
                       <C key="e">user.role in ["a", "b"]</C>,
                     ],
                     [
-                      <C key="c">contains not contains</C>,
-                      "mảng chứa / không chứa giá trị",
+                      <C key="c">contains</C>,
+                      "mảng chứa giá trị hoặc thuộc tính",
                       <C key="e">resource.tags contains "public"</C>,
+                    ],
+                    [
+                      <C key="c">string_contains</C>,
+                      "chuỗi chứa chuỗi con hoặc thuộc tính",
+                      <C key="e">user.email string_contains "@acme"</C>,
+                    ],
+                    [
+                      <C key="c">array_length / _greater / _less</C>,
+                      "độ dài mảng bằng / lớn hơn / nhỏ hơn số",
+                      <C key="e">resource.tags array_length_greater 0</C>,
+                    ],
+                    [
+                      <C key="c">subset_of / superset_of / intersects_with</C>,
+                      "quan hệ tập hợp giữa hai thuộc tính mảng",
+                      <C key="e">resource.tags intersects_with user.scopes</C>,
                     ],
                     [
                       <C key="c">and or ( )</C>,
@@ -715,12 +738,14 @@ permit bac_si_truc to cung_khoa: read`}</Code>
                     Vế trái là <C>user.tên</C> hoặc <C>resource.tên</C>; thuộc tính lồng nhau viết thêm dấu chấm: <C>user.address.city</C>.
                   </li>
                   <li>
-                    Vế phải là chuỗi, số, <C>true</C>/<C>false</C>, <C>null</C>, danh sách <C>[…]</C>, hoặc một thuộc tính khác như{" "}
-                    <C>user.key</C> để so hai thuộc tính với nhau.
+                    Vế phải là chuỗi, số, <C>true</C>/<C>false</C>, <C>null</C>, danh sách <C>[…]</C> (chỉ dùng với <C>in</C> /{" "}
+                    <C>not in</C>, không được rỗng), hoặc một thuộc tính khác như <C>user.key</C> để so hai thuộc tính với nhau. Toán tử{" "}
+                    <C>array_length*</C> chỉ nhận số; <C>subset_of</C> / <C>superset_of</C> / <C>intersects_with</C> yêu cầu thuộc tính ở vế
+                    phải; không hỗ trợ <C>not contains</C>.
                   </li>
                   <li>
-                    Thuộc tính có sẵn: <C>user.key</C>, <C>user.email</C>, <C>user.first_name</C>, <C>resource.key</C>, <C>resource.type</C>
-                    , <C>resource.tenant</C>.
+                    Thuộc tính có sẵn: <C>user.key</C>, <C>user.email</C>, <C>user.first_name</C>, <C>user.last_name</C>,{" "}
+                    <C>user.tenant_id</C>, <C>resource.key</C>, <C>resource.type</C>, <C>resource.tenant</C>.
                   </li>
                 </Bullets>
 
@@ -733,8 +758,9 @@ permit bac_si_truc to cung_khoa: read`}</Code>
   relate folder:root parent document:plan   // folder:root là parent của document:plan`}</Code>
                 <P>
                   Giá trị thuộc tính có thể là chuỗi, số, <C>true</C>/<C>false</C>, <C>null</C>, danh sách <C>[…]</C> hoặc object{" "}
-                  <C>{"{ … }"}</C>. Quan hệ đọc theo thứ tự <B>subject – relation – object</B>; relation phải được khai báo trong{" "}
-                  <C>relations</C> của resource phía object.
+                  <C>{"{ … }"}</C>. Mọi người dùng xuất hiện trong <C>assign</C> phải được khai báo trước bằng <C>user &lt;key&gt;</C>. Quan
+                  hệ đọc theo thứ tự <B>subject - relation - object</B>; relation phải được khai báo trong <C>relations</C> của resource phía
+                  object.
                 </P>
 
                 <H3>Ca kiểm thử</H3>
@@ -755,112 +781,126 @@ permit bac_si_truc to cung_khoa: read`}</Code>
             json={
               <>
                 <P>
-                  Dạng JSON mô tả cùng nội dung bằng các object có cấu trúc. Một file là một object với các khoá dưới đây; khoá nào không
-                  dùng có thể bỏ. Các phần mô hình cũng có thể đặt chung trong một khoá <C>schema</C>.
+                  Dạng JSON dùng khoá cấp gốc <C>snake_case</C> (không bọc trong <C>schema</C> hay <C>data</C>); các trường bên trong dùng{" "}
+                  <C>camelCase</C> (trừ <C>all_of</C>/<C>any_of</C> trong <C>conditions</C>). Các trường tuỳ chọn chấp nhận giá trị{" "}
+                  <C>null</C> (ví dụ <C>project_detail: null</C>, <C>grantedTo: null</C>, <C>attributes: null</C>). Các khoá <C>tenants</C>{" "}
+                  và <C>tests</C> được giữ nguyên để không mất dữ liệu.
                 </P>
                 <Code>{`{
-    "tenants": [ … ],
+    "tenants": [ … ],               // tuỳ chọn (playground)
     "resources": [ … ],
     "roles": [ … ],                 // role cấp tenant
     "condition_sets": [ … ],        // user set và resource set
     "condition_set_rules": [ … ],   // quy tắc permit
-    "data": { "users": [ … ], "resource_instances": [ … ], "relationship_tuples": [ … ] },
-    "tests": [ … ]
+    "resource_menus": [ … ],        // tuỳ chọn: menu giao diện
+    "project_detail": { … },        // tuỳ chọn: thông tin ứng dụng
+    "resource_instances": [ … ],
+    "users": [ … ],
+    "role_assignments": [ … ],
+    "relationship_tuples": [ … ],
+    "tests": [ … ]                  // tuỳ chọn (playground)
   }`}</Code>
 
                 <H3>Resource</H3>
                 <Code>{`{
     "key": "document",
     "name": "Tài liệu",
-    "actions": { "read": {}, "edit": {} },              // hoặc ["read", "edit"]
+    "actions": { "read": {}, "edit": {} },
     "attributes": { "owner_id": { "type": "string" } },
-    "relations": { "parent": "folder" },                // hoặc { "parent": { "subject_resource": "folder" } }
+    "relations": { "parent": { "resource": "folder" } },
     "roles": {
       "viewer": { "permissions": ["read"] },
       "editor": {
-        "permissions": ["edit"],
-        "extends": ["viewer"],
-        "granted_to": {
-          "users_with_role": [{ "role": "editor", "on_resource": "folder", "linked_by_relation": "parent" }]
+        "permissions": ["read", "edit"],
+        "grantedTo": {
+          "usersWithRole": [{ "role": "editor", "onResource": "folder", "linkedByRelation": "parent" }]
         }
       }
     }
   }`}</Code>
-                <P>
-                  <C>granted_to.users_with_role</C> là dạng JSON của <C>derive</C>. <C>roles</C> cũng có thể là một mảng các object có{" "}
-                  <C>key</C>.
-                </P>
+                <Bullets>
+                  <li>
+                    <C>actions</C>, <C>attributes</C>, <C>relations</C> và <C>roles</C> đều là object map; mỗi relation có dạng{" "}
+                    <C>{'{ "resource": "…" }'}</C> và resource đích phải đứng trước trong mảng <C>resources</C>.
+                  </li>
+                  <li>
+                    Role trong <C>roles</C> liệt kê trực tiếp các action (không dùng <C>extends</C> hay <C>*</C>).{" "}
+                    <C>grantedTo.usersWithRole</C> là dạng JSON của <C>derive</C>.
+                  </li>
+                </Bullets>
 
-                <H3>Role cấp tenant, tenant</H3>
-                <Code>{`"tenants": [{ "key": "acme", "name": "Acme Corp" }],
-  "roles": [{ "key": "admin", "name": "Quản trị", "permissions": ["folder:*", "document:*"] }]`}</Code>
+                <H3>Role cấp tenant</H3>
+                <Code>{`"roles": [{ "key": "admin", "name": "Quản trị", "permissions": ["folder:*", "document:*"] }]`}</Code>
                 <P>
-                  Role cấp tenant không có <C>extends</C>; playground báo lỗi nếu gặp.
+                  Role cấp tenant bắt buộc có <C>key</C> và không có <C>extends</C>; playground báo lỗi nếu gặp.
                 </P>
 
                 <H3>User set, resource set và quy tắc</H3>
                 <Code>{`"condition_sets": [
     { "key": "seniors", "type": "userset",
-      "conditions": { "allOf": [
-        { "user.level": { "greater-than-equals": 3 } },
-        { "user.department": { "in": ["legal", "hr"] } } ] } },
-    { "key": "own_docs", "type": "resourceset", "resource_type": "document",
-      "conditions": { "allOf": [
-        { "resource.owner_id": { "equals": { "ref": "user.key" } } } ] } }
+      "conditions": { "all_of": [
+        { "all_of": [{ "left": "user.level", "operator": "GREATER_THAN_OR_EQUAL", "right": "3" }] },
+        { "any_of": [
+          { "left": "user.department", "operator": "EQUALS", "right": "legal" },
+          { "left": "user.department", "operator": "EQUALS", "right": "hr" }
+        ] }
+      ] } },
+    { "key": "own_docs", "type": "resourceset",
+      "conditions": { "all_of": [
+        { "all_of": [{ "left": "resource.owner_id", "operator": "EQUALS_REF", "right": "user.key" }] }
+      ] } }
   ],
   "condition_set_rules": [
-    { "user_set": "seniors", "permission": "document:read", "resource_set": "own_docs" }
+    { "userSet": "seniors", "permission": "document:read", "resourceSet": "own_docs" }
   ]`}</Code>
                 <Bullets>
                   <li>
-                    Điều kiện là cây <C>allOf</C> (tất cả đều đúng) và <C>anyOf</C> (ít nhất một đúng), lồng nhau tuỳ ý. Mỗi lá có dạng{" "}
-                    <C>{'{ "thuộc tính": { "toán tử": giá trị } }'}</C>.
+                    <C>conditions</C> dùng dạng chuẩn 2 tầng <C>all_of</C> / <C>any_of</C> (snake_case) với lá{" "}
+                    <C>{'{ "left": "…", "operator": "…", "right": "…" }'}</C>, phải có ít nhất một điều kiện và <C>right</C> luôn là chuỗi.
                   </li>
                   <li>
-                    So với một thuộc tính khác: giá trị là <C>{'{ "ref": "user.key" }'}</C>.
+                    So với một thuộc tính khác dùng các toán tử <C>*_REF</C> (ví dụ <C>EQUALS_REF</C> với <C>"right": "user.key"</C>).
                   </li>
                   <li>
-                    Mỗi quy tắc cấp đúng một quyền; DSL <C>permit seniors to own_docs: read, edit</C> tương ứng hai quy tắc.{" "}
-                    <C>resource_set</C> là tên resource set, hoặc tên resource để áp cho mọi tài nguyên loại đó.
+                    Mỗi quy tắc cấp đúng một quyền <C>resource:action</C> (không dùng <C>*</C>). <C>resourceSet</C> là tên resource set,
+                    hoặc tên resource để áp cho mọi tài nguyên loại đó.
                   </li>
                 </Bullets>
                 <Table
-                  head={["DSL", "JSON"]}
+                  head={["DSL", "JSON (giá trị)", "JSON (so thuộc tính)"]}
                   rows={[
-                    [<C key="d">==</C>, <C key="j">equals</C>],
-                    [<C key="d">!=</C>, <C key="j">not-equals</C>],
-                    [<C key="d">&gt;</C>, <C key="j">greater-than</C>],
-                    [<C key="d">&gt;=</C>, <C key="j">greater-than-equals</C>],
-                    [<C key="d">&lt;</C>, <C key="j">less-than</C>],
-                    [<C key="d">&lt;=</C>, <C key="j">less-than-equals</C>],
-                    [<C key="d">in</C>, <C key="j">in</C>],
-                    [<C key="d">not in</C>, <C key="j">not-in</C>],
-                    [<C key="d">contains</C>, <C key="j">array_contains</C>],
-                    [<C key="d">not contains</C>, <C key="j">array_not_contains</C>],
-                    [<C key="d">and / or</C>, <C key="j">allOf / anyOf</C>],
+                    [<C key="d">==</C>, <C key="j">EQUALS</C>, <C key="r">EQUALS_REF</C>],
+                    [<C key="d">!=</C>, <C key="j">NOT_EQUALS</C>, <C key="r">NOT_EQUALS_REF</C>],
+                    [<C key="d">&gt;</C>, <C key="j">GREATER_THAN</C>, <C key="r">GREATER_THAN_REF</C>],
+                    [<C key="d">&gt;=</C>, <C key="j">GREATER_THAN_OR_EQUAL</C>, <C key="r">GREATER_THAN_OR_EQUAL_REF</C>],
+                    [<C key="d">&lt;</C>, <C key="j">LESS_THAN</C>, <C key="r">LESS_THAN_REF</C>],
+                    [<C key="d">&lt;=</C>, <C key="j">LESS_THAN_OR_EQUAL</C>, <C key="r">LESS_THAN_OR_EQUAL_REF</C>],
+                    [<C key="d">contains</C>, <C key="j">CONTAINS</C>, <C key="r">CONTAINS_REF</C>],
+                    [<C key="d">string_contains</C>, <C key="j">STRING_CONTAINS</C>, <C key="r">STRING_CONTAINS_REF</C>],
+                    [<C key="d">array_length / _greater / _less</C>, <C key="j">ARRAY_LENGTH*</C>, "—"],
+                    [<C key="d">subset_of / superset_of / intersects_with</C>, "—", <C key="r">SUBSET_OF_REF / SUPERSET_OF_REF / INTERSECTS_WITH_REF</C>],
+                    [<C key="d">in [...] / not in [...]</C>, <C key="j">any_of (EQUALS) / all_of (NOT_EQUALS)</C>, "—"],
+                    [<C key="d">and / or</C>, <C key="j">all_of / any_of</C>, "—"],
                   ]}
                 />
 
                 <H3>Dữ liệu</H3>
-                <Code>{`"data": {
-    "users": [{
-      "key": "anne", "email": "anne@acme.example",
-      "attributes": { "level": 4 },
-      "roles": [
-        { "role": "admin", "tenant": "acme" },
-        { "role": "viewer", "resource_instance": "folder:root" }
-      ]
-    }],
-    "resource_instances": [
-      { "key": "plan", "resource": "document", "tenant": "acme", "attributes": { "owner_id": "anne" } }
-    ],
-    "relationship_tuples": [
-      { "subject": "folder:root", "relation": "parent", "object": "document:plan" }
-    ]
-  }`}</Code>
+                <Code>{`"resource_instances": [
+    { "key": "plan", "resource": "document", "tenant": "acme", "attributes": { "owner_id": "anne" } }
+  ],
+  "users": [
+    { "key": "anne", "email": "anne@acme.example", "firstName": "Anne", "attributes": { "level": 4 } }
+  ],
+  "role_assignments": [
+    { "user": "anne", "role": "admin", "tenant": "acme" },
+    { "user": "bob", "role": "viewer", "resourceInstance": "folder:root" }
+  ],
+  "relationship_tuples": [
+    { "subject": "folder:root", "relation": "parent", "object": "document:plan" }
+  ]`}</Code>
                 <P>
-                  Gán role nằm trong từng người dùng: có <C>tenant</C> là role cấp tenant, có <C>resource_instance</C> là role trên một tài
-                  nguyên.
+                  Mọi mảng dữ liệu nằm ở cấp gốc. Gán role nằm trong <C>role_assignments</C> (không nằm trong <C>users</C>): có{" "}
+                  <C>tenant</C> là role cấp tenant, có <C>resourceInstance</C> là role trên một tài nguyên.
                 </P>
 
                 <H3>Ca kiểm thử</H3>
@@ -869,6 +909,9 @@ permit bac_si_truc to cung_khoa: read`}</Code>
     { "user": "bob", "action": "share", "resource": "document:plan", "tenant": "acme",
       "expected": true, "context": { "user": { "level": 5 } } }
   ]`}</Code>
+                <P>
+                  Trường <C>tests</C> và <C>tenants</C> được giữ nguyên khi chuyển đổi DSL ↔ JSON và khi xuất file JSON.
+                </P>
 
                 <H3>Ví dụ đầy đủ</H3>
                 <P>
@@ -928,17 +971,11 @@ permit bac_si_truc to cung_khoa: read`}</Code>
               [
                 "✓ kèm dấu ✱ ở góc",
                 <>
-                  Được cấp qua ký tự đại diện (<C>*</C> hoặc <C>document:*</C>). Bỏ tick sẽ thay ký tự đại diện bằng danh sách các action
-                  còn lại.
+                  Được cấp qua ký tự đại diện (<C>document:*</C> trên role cấp tenant). Bỏ tick sẽ thay ký tự đại diện bằng danh sách các
+                  action còn lại.
                 </>,
               ],
-              [
-                "✓ mờ, viền nét đứt",
-                <>
-                  Kế thừa qua <C>extends</C> từ role khác. Không bấm được; di chuột vào để biết kế thừa từ role nào, rồi sửa ở role đó.
-                </>,
-              ],
-              ["Dấu –", "Không áp dụng. Hàng của resource set chỉ nhận quy tắc ABAC."],
+              ["Dấu -", "Không áp dụng. Hàng của resource set chỉ nhận quy tắc ABAC."],
             ]}
           />
           <Bullets>
@@ -994,7 +1031,7 @@ permit bac_si_truc to cung_khoa: read`}</Code>
               <B>Bấm</B> vào một nút để nhảy tới định nghĩa của nó trong editor.
             </li>
             <li>
-              <B>Kéo</B> nút để sắp xếp lại; cuộn chuột hoặc dùng nút +/– ở góc phải dưới để phóng to, thu nhỏ.
+              <B>Kéo</B> nút để sắp xếp lại; cuộn chuột hoặc dùng nút +/- ở góc phải dưới để phóng to, thu nhỏ.
             </li>
             <li>
               Tắt <B>Show names</B> trong Legend nếu muốn ẩn tên dưới các nút. Bấm tiêu đề <B>Legend</B> để thu gọn bảng.
@@ -1086,7 +1123,7 @@ permit bac_si_truc to cung_khoa: read`}</Code>
           <Shot name="user-matrix" alt="Ma trận quyền của một người dùng" />
           <Bullets>
             <li>
-              Mỗi chấm màu là một mô hình đã cấp quyền: xanh dương là RBAC, vàng là ReBAC, xanh ngọc là ABAC. Dấu – là không có quyền.
+              Mỗi chấm màu là một mô hình đã cấp quyền: xanh dương là RBAC, vàng là ReBAC, xanh ngọc là ABAC. Dấu - là không có quyền.
             </li>
             <li>Bấm vào một ô để mở câu hỏi đó trong Check.</li>
           </Bullets>
@@ -1107,7 +1144,7 @@ permit bac_si_truc to cung_khoa: read`}</Code>
             </Step>
             <Step>
               <KindBadge kind="rebac" /> Người dùng có một <B>role trên chính tài nguyên đó</B>, được gán trực tiếp hoặc suy ra qua quan hệ
-              (<C>derive</C>, có thể qua nhiều tầng), và role đó (hoặc role nó <C>extends</C>) cho phép action.
+              (<C>derive</C>, có thể qua nhiều tầng), và role đó cho phép action.
             </Step>
             <Step>
               <KindBadge kind="abac" /> Người dùng thuộc một <B>user set</B>, tài nguyên thuộc một <B>resource set</B> (hoặc quy tắc áp cho
@@ -1130,7 +1167,9 @@ permit bac_si_truc to cung_khoa: read`}</Code>
               <B>Import.</B> Bấm <B>Import</B> hoặc kéo-thả file <C>.dsl</C> / <C>.json</C> vào bất kỳ đâu trên trang.
             </li>
             <li>
-              <B>Export.</B> Tải file về dưới dạng DSL hoặc JSON (playground tự chuyển định dạng nếu cần), hoặc sao chép nội dung editor.
+              <B>Export.</B> Kiểm tra hợp lệ rồi tải file về dưới dạng DSL hoặc JSON (tự chuyển định dạng nếu cần, giữ nguyên{" "}
+              <C>tenants</C> và <C>tests</C>), hoặc sao chép nội dung editor. Nếu file đang có lỗi, playground sẽ chặn xuất cho tới khi sửa
+              xong.
             </li>
             <li>
               <B>Share.</B> Sao chép một đường link chứa toàn bộ file (đã nén). Người nhận mở link là thấy đúng file của bạn. Không có gì

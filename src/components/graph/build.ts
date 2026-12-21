@@ -241,7 +241,13 @@ export function policyGraph(schema: Schema, { collapseRoles = false } = {}): Gra
       r: 20,
       color: "var(--abac)",
       title: s.key,
-      subtitle: s.name ?? (s.type === "userset" ? KIND_LABEL.userset : `${KIND_LABEL.resourceset} on ${s.resource_type}`),
+      subtitle:
+        s.name ??
+        (s.type === "userset"
+          ? KIND_LABEL.userset
+          : s.resource_type
+            ? `${KIND_LABEL.resourceset} on ${s.resource_type}`
+            : KIND_LABEL.resourceset),
       rows: [
         ["where", printCondition(s.conditions)],
         ...(s.type === "userset"
@@ -251,17 +257,31 @@ export function policyGraph(schema: Schema, { collapseRoles = false } = {}): Gra
       locate: `set:${s.key}`,
       jsonNeedle: s.key,
     })
-    if (s.type === "resourceset" && resources.has(s.resource_type))
-      edges.push({
-        id: `on:${s.key}`,
-        source: `set:${s.key}`,
-        target: `resource:${s.resource_type}`,
-        label: "filters",
-        color: "var(--abac)",
-        dashed: true,
-        arrow: true,
-        distance: 120,
-      })
+    if (s.type === "resourceset") {
+      const targets =
+        s.resource_type && resources.has(s.resource_type)
+          ? [s.resource_type]
+          : [
+              ...new Set(
+                schema.condition_set_rules
+                  .filter((r) => r.resource_set === s.key)
+                  .map((r) => r.permission.split(":")[0])
+                  .filter((rt) => resources.has(rt)),
+              ),
+            ]
+      for (const rt of targets) {
+        edges.push({
+          id: `on:${s.key}:${rt}`,
+          source: `set:${s.key}`,
+          target: `resource:${rt}`,
+          label: "filters",
+          color: "var(--abac)",
+          dashed: true,
+          arrow: true,
+          distance: 120,
+        })
+      }
+    }
   }
 
   const rules = new Map<string, string[]>()
