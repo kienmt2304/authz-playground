@@ -18,7 +18,7 @@ resource organization "Organization" {
   actions view, manage_billing, invite
   attributes { country: string }
 
-  role owner: *
+  role owner: view, manage_billing, invite
   role member: view
 }
 
@@ -39,7 +39,7 @@ resource feature "Feature" {
   relations { plan: plan }
 
   role user: access
-  role admin extends user: configure
+  role admin: access, configure
 
   derive user from plan#subscriber via plan
 }
@@ -103,8 +103,8 @@ resource folder "Folder" {
   actions read, create_file, share, delete
   relations { parent: folder }
 
-  role owner: *
-  role editor extends viewer: create_file
+  role owner: read, create_file, share, delete
+  role editor: read, create_file
   role viewer: read
 
   derive owner from folder#owner via parent
@@ -117,9 +117,9 @@ resource document "Document" {
   attributes { owner_id: string, locked: bool }
   relations { parent: folder }
 
-  role owner: *
-  role editor extends commenter: edit
-  role commenter extends viewer: comment
+  role owner: read, comment, edit, share, delete
+  role editor: read, comment, edit
+  role commenter: read, comment
   role viewer: read
 
   derive owner from folder#owner via parent
@@ -131,7 +131,7 @@ role admin "Workspace admin": folder:*, document:*
 role auditor: folder:read, document:read
 
 // Authors always keep edit rights on their own documents unless locked
-userset everyone where user.key != ""
+userset everyone where user.key != "-"
 resourceset own_unlocked "Own unlocked documents" on document where resource.owner_id == user.key and resource.locked == false
 permit everyone to own_unlocked: read, edit
 
@@ -247,108 +247,142 @@ const clinic = {
       key: "on_shift_staff",
       name: "Staff on shift",
       type: "userset",
-      conditions: { allOf: [{ "user.on_shift": { equals: true } }, { "user.title": { in: ["doctor", "nurse"] } }] },
+      conditions: {
+        all_of: [
+          { all_of: [{ left: "user.on_shift", operator: "EQUALS", right: "true" }] },
+          {
+            any_of: [
+              { left: "user.title", operator: "EQUALS", right: "doctor" },
+              { left: "user.title", operator: "EQUALS", right: "nurse" },
+            ],
+          },
+        ],
+      },
     },
     {
       key: "senior_doctors",
       name: "Senior doctors",
       type: "userset",
-      conditions: { allOf: [{ "user.title": { equals: "doctor" } }, { "user.years": { "greater-than-equals": 5 } }] },
+      conditions: {
+        all_of: [
+          {
+            all_of: [
+              { left: "user.title", operator: "EQUALS", right: "doctor" },
+              { left: "user.years", operator: "GREATER_THAN_OR_EQUAL", right: "5" },
+            ],
+          },
+        ],
+      },
     },
     {
       key: "patients",
       type: "userset",
-      conditions: { allOf: [{ "user.title": { equals: "patient" } }] },
+      conditions: {
+        all_of: [{ all_of: [{ left: "user.title", operator: "EQUALS", right: "patient" }] }],
+      },
     },
     {
       key: "same_department",
       name: "Records in my department",
       type: "resourceset",
-      resource_type: "patient_record",
       conditions: {
-        allOf: [{ "resource.department": { equals: { ref: "user.department" } } }, { "resource.sensitivity": { "less-than": 3 } }],
+        all_of: [
+          {
+            all_of: [
+              { left: "resource.department", operator: "EQUALS_REF", right: "user.department" },
+              { left: "resource.sensitivity", operator: "LESS_THAN", right: "3" },
+            ],
+          },
+        ],
       },
     },
     {
       key: "sensitive_records",
       type: "resourceset",
-      resource_type: "patient_record",
-      conditions: { allOf: [{ "resource.department": { equals: { ref: "user.department" } } }] },
+      conditions: {
+        all_of: [{ all_of: [{ left: "resource.department", operator: "EQUALS_REF", right: "user.department" }] }],
+      },
     },
     {
       key: "own_record",
       type: "resourceset",
-      resource_type: "patient_record",
-      conditions: { allOf: [{ "resource.patient_id": { equals: { ref: "user.key" } } }] },
+      conditions: {
+        all_of: [{ all_of: [{ left: "resource.patient_id", operator: "EQUALS_REF", right: "user.key" }] }],
+      },
     },
     {
       key: "controlled_rx",
       type: "resourceset",
-      resource_type: "prescription",
       conditions: {
-        allOf: [{ "resource.controlled": { equals: true } }, { "resource.department": { equals: { ref: "user.department" } } }],
+        all_of: [
+          {
+            all_of: [
+              { left: "resource.controlled", operator: "EQUALS", right: "true" },
+              { left: "resource.department", operator: "EQUALS_REF", right: "user.department" },
+            ],
+          },
+        ],
       },
     },
   ],
   condition_set_rules: [
-    { user_set: "on_shift_staff", permission: "patient_record:read", resource_set: "same_department" },
-    { user_set: "senior_doctors", permission: "patient_record:read", resource_set: "sensitive_records" },
-    { user_set: "senior_doctors", permission: "patient_record:write", resource_set: "sensitive_records" },
-    { user_set: "patients", permission: "patient_record:read", resource_set: "own_record" },
-    { user_set: "senior_doctors", permission: "prescription:issue", resource_set: "controlled_rx" },
-    { user_set: "on_shift_staff", permission: "prescription:read", resource_set: "prescription" },
+    { userSet: "on_shift_staff", permission: "patient_record:read", resourceSet: "same_department" },
+    { userSet: "senior_doctors", permission: "patient_record:read", resourceSet: "sensitive_records" },
+    { userSet: "senior_doctors", permission: "patient_record:write", resourceSet: "sensitive_records" },
+    { userSet: "patients", permission: "patient_record:read", resourceSet: "own_record" },
+    { userSet: "senior_doctors", permission: "prescription:issue", resourceSet: "controlled_rx" },
+    { userSet: "on_shift_staff", permission: "prescription:read", resourceSet: "prescription" },
   ],
-  data: {
-    users: [
-      {
-        key: "dr_hoa",
-        email: "hoa@clinic.example",
-        attributes: { title: "doctor", department: "cardiology", years: 9, on_shift: true },
-        roles: [{ role: "doctor", tenant: "default" }],
-      },
-      {
-        key: "dr_minh",
-        email: "minh@clinic.example",
-        attributes: { title: "doctor", department: "cardiology", years: 2, on_shift: true },
-        roles: [{ role: "doctor", tenant: "default" }],
-      },
-      {
-        key: "nurse_linh",
-        email: "linh@clinic.example",
-        attributes: { title: "nurse", department: "oncology", years: 4, on_shift: false },
-        roles: [{ role: "nurse", tenant: "default" }],
-      },
-      { key: "p_quang", email: "quang@mail.example", attributes: { title: "patient" } },
-      {
-        key: "auditor_vy",
-        email: "vy@clinic.example",
-        attributes: { title: "compliance" },
-        roles: [{ role: "compliance", tenant: "default" }],
-      },
-    ],
-    resource_instances: [
-      {
-        key: "rec-01",
-        resource: "patient_record",
-        tenant: "default",
-        attributes: { department: "cardiology", sensitivity: 1, patient_id: "p_quang" },
-      },
-      {
-        key: "rec-02",
-        resource: "patient_record",
-        tenant: "default",
-        attributes: { department: "cardiology", sensitivity: 4, patient_id: "p_an" },
-      },
-      {
-        key: "rec-03",
-        resource: "patient_record",
-        tenant: "default",
-        attributes: { department: "oncology", sensitivity: 2, patient_id: "p_binh" },
-      },
-      { key: "rx-77", resource: "prescription", tenant: "default", attributes: { department: "cardiology", controlled: true } },
-    ],
-    relationship_tuples: [],
-  },
+  resource_instances: [
+    {
+      key: "rec-01",
+      resource: "patient_record",
+      tenant: "default",
+      attributes: { department: "cardiology", sensitivity: 1, patient_id: "p_quang" },
+    },
+    {
+      key: "rec-02",
+      resource: "patient_record",
+      tenant: "default",
+      attributes: { department: "cardiology", sensitivity: 4, patient_id: "p_an" },
+    },
+    {
+      key: "rec-03",
+      resource: "patient_record",
+      tenant: "default",
+      attributes: { department: "oncology", sensitivity: 2, patient_id: "p_binh" },
+    },
+    { key: "rx-77", resource: "prescription", tenant: "default", attributes: { department: "cardiology", controlled: true } },
+  ],
+  users: [
+    {
+      key: "dr_hoa",
+      email: "hoa@clinic.example",
+      attributes: { title: "doctor", department: "cardiology", years: 9, on_shift: true },
+    },
+    {
+      key: "dr_minh",
+      email: "minh@clinic.example",
+      attributes: { title: "doctor", department: "cardiology", years: 2, on_shift: true },
+    },
+    {
+      key: "nurse_linh",
+      email: "linh@clinic.example",
+      attributes: { title: "nurse", department: "oncology", years: 4, on_shift: false },
+    },
+    { key: "p_quang", email: "quang@mail.example", attributes: { title: "patient" } },
+    {
+      key: "auditor_vy",
+      email: "vy@clinic.example",
+      attributes: { title: "compliance" },
+    },
+  ],
+  role_assignments: [
+    { user: "dr_hoa", role: "doctor", tenant: "default" },
+    { user: "dr_minh", role: "doctor", tenant: "default" },
+    { user: "nurse_linh", role: "nurse", tenant: "default" },
+    { user: "auditor_vy", role: "compliance", tenant: "default" },
+  ],
   tests: [
     { user: "dr_minh", action: "read", resource: "patient_record:rec-01", expected: true },
     { user: "dr_minh", action: "read", resource: "patient_record:rec-02", expected: false },
@@ -409,7 +443,7 @@ export const SAMPLES: Sample[] = [
     description: "Start from an empty policy",
     models: [],
     format: "dsl",
-    source: `resource document {\n  actions read, write\n\n  role viewer: read\n  role editor extends viewer: write\n}\n\nrole admin: document:*\n`,
+    source: `resource document {\n  actions read, write\n\n  role viewer: read\n  role editor: read, write\n}\n\nrole admin: document:*\n`,
   },
 ]
 
